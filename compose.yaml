@@ -60,46 +60,14 @@ services:
       - ${WHISPARR_MOVIES}/generic:/xxx-generic
     restart: unless-stopped
 
-  # qBittorrent shares gluetun's network namespace: no tunnel, no network.
-  # 8090 is qBittorrent's WebUI; 8888 is gluetun's HTTP proxy (Prowlarr),
-  # reachable on the servarr network only.
-  gluetun:
-    container_name: gluetun
-    image: qmcgaw/gluetun:v3.41.3
-    cap_add:
-      - NET_ADMIN
-    devices:
-      - /dev/net/tun:/dev/net/tun
-    environment:
-      - VPN_SERVICE_PROVIDER=airvpn
-      - VPN_TYPE=wireguard
-      - WIREGUARD_PRIVATE_KEY=${AIRVPN_WIREGUARD_PRIVATE_KEY}
-      - WIREGUARD_PRESHARED_KEY=${AIRVPN_WIREGUARD_PSK}
-      - WIREGUARD_ADDRESSES=${AIRVPN_WIREGUARD_ADDRESSES}
-      - SERVER_COUNTRIES=United States
-      - FIREWALL_VPN_INPUT_PORTS=${AIRVPN_FORWARDED_PORT}
-      - HTTPPROXY=on
-      - HTTPPROXY_LISTENING_ADDRESS=:8888
-      - TZ=America/New_York
-    volumes:
-      - ${GLUETUN_CONFIG}:/gluetun
-    healthcheck:
-      start_period: 3m
-      start_interval: 5s
-    networks:
-      servarr:
-    ports:
-      - 8090:8090
-    restart: unless-stopped
-
   qbittorrent:
     container_name: qbittorrent
     image: lscr.io/linuxserver/qbittorrent:5.2.4
-    network_mode: service:gluetun
-    depends_on:
-      gluetun:
-        condition: service_healthy
-        restart: true
+    networks:
+      servarr:
+    dns: *dns-servers
+    ports:
+      - 8090:8090
     environment:
       - PUID=1000
       - PGID=1000
@@ -111,15 +79,13 @@ services:
       - ${WHISPARR_MOVIES}/generic:/xxx-generic
     restart: unless-stopped
 
-  # Prowlarr reaches it at gluetun:8191; its traffic exits through AirVPN.
+  # Prowlarr reaches it at flaresolverr:8191.
   flaresolverr:
     container_name: flaresolverr
     image: ghcr.io/flaresolverr/flaresolverr:v3.5.2
-    network_mode: service:gluetun
-    depends_on:
-      gluetun:
-        condition: service_healthy
-        restart: true
+    networks:
+      servarr:
+    dns: *dns-servers
     environment:
       - LOG_LEVEL=info
       - TZ=America/New_York
