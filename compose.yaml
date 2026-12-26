@@ -1,0 +1,359 @@
+name: media-server
+
+# Komodo-managed stack on murderbot. Non-secret paths: paths.env; secrets: .env
+# (hydrated by pre-deploy.sh from secrets.yaml). Ingress/TLS is k3s Traefik.
+
+x-dns: &dns-servers
+  - 1.1.1.1
+  - 8.8.8.8
+
+services:
+  profilarr:
+    container_name: profilarr
+    image: ghcr.io/dictionarry-hub/profilarr:2.3.1
+    ports:
+      - 6868:6868
+    volumes:
+      - ${PROFILARR_CONFIG}:/config
+    environment:
+      - TZ=America/New_York
+      - PUID=1000
+      - PGID=1000
+      - PROFILARR_API_KEY=${PROFILARR_API_KEY}
+    networks:
+      servarr:
+    dns: *dns-servers
+    restart: unless-stopped
+
+  prowlarr:
+    container_name: prowlarr
+    image: linuxserver/prowlarr:2.3.5
+    networks:
+      servarr:
+    dns: *dns-servers
+    ports:
+      - 9696:9696
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/New_York
+    volumes:
+      - ${PROWLARR_CONFIG}:/config
+    restart: unless-stopped
+
+  sabnzbd:
+    image: lscr.io/linuxserver/sabnzbd:5.0.3
+    container_name: sabnzbd
+    networks:
+      servarr:
+    dns: *dns-servers
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/New_York
+    ports:
+      - 8081:8080
+    volumes:
+      - ${SABNZBD_CONFIG}:/config
+      - ${USENET_DOWNLOADS}:/downloads
+      - ${USENET_DOWNLOADS_INCOMPLETE}:/incomplete-downloads
+    restart: unless-stopped
+
+  # qBittorrent shares gluetun's network namespace: no tunnel, no network.
+  # 8090 is qBittorrent's WebUI; 8888 is gluetun's HTTP proxy (Prowlarr),
+  # reachable on the servarr network only.
+  gluetun:
+    container_name: gluetun
+    image: qmcgaw/gluetun:v3.41.3
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      - VPN_SERVICE_PROVIDER=airvpn
+      - VPN_TYPE=wireguard
+      - WIREGUARD_PRIVATE_KEY=${AIRVPN_WIREGUARD_PRIVATE_KEY}
+      - WIREGUARD_PRESHARED_KEY=${AIRVPN_WIREGUARD_PSK}
+      - WIREGUARD_ADDRESSES=${AIRVPN_WIREGUARD_ADDRESSES}
+      - SERVER_COUNTRIES=United States
+      - FIREWALL_VPN_INPUT_PORTS=${AIRVPN_FORWARDED_PORT}
+      - HTTPPROXY=on
+      - HTTPPROXY_LISTENING_ADDRESS=:8888
+      - TZ=America/New_York
+    volumes:
+      - ${GLUETUN_CONFIG}:/gluetun
+    healthcheck:
+      start_period: 3m
+      start_interval: 5s
+    networks:
+      servarr:
+    ports:
+      - 8090:8090
+    restart: unless-stopped
+
+  qbittorrent:
+    container_name: qbittorrent
+    image: lscr.io/linuxserver/qbittorrent:5.2.4
+    network_mode: service:gluetun
+    depends_on:
+      gluetun:
+        condition: service_healthy
+        restart: true
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/New_York
+      - WEBUI_PORT=8090
+    volumes:
+      - ${QBITTORRENT_CONFIG}:/config
+      - ${USENET_DOWNLOADS}:/downloads
+    restart: unless-stopped
+
+  # Prowlarr reaches it at gluetun:8191; its traffic exits through AirVPN.
+  flaresolverr:
+    container_name: flaresolverr
+    image: ghcr.io/flaresolverr/flaresolverr:v3.5.2
+    network_mode: service:gluetun
+    depends_on:
+      gluetun:
+        condition: service_healthy
+        restart: true
+    environment:
+      - LOG_LEVEL=info
+      - TZ=America/New_York
+    restart: unless-stopped
+
+  radarr:
+    container_name: radarr
+    image: lscr.io/linuxserver/radarr:6.4.4
+    networks:
+      servarr:
+    dns: *dns-servers
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/New_York
+    ports:
+      - 7878:7878
+    volumes:
+      - ${RADARR_CONFIG}:/config
+      - ${MOVIES_FOLDER}:/movies
+      - ${USENET_DOWNLOADS}:/downloads
+    restart: unless-stopped
+
+  sonarr:
+    image: linuxserver/sonarr:4.0.20
+    container_name: sonarr
+    networks:
+      servarr:
+    dns: *dns-servers
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/New_York
+    volumes:
+      - ${SONARR_CONFIG}:/config
+      - ${TV_FOLDER}:/tv
+      - ${USENET_DOWNLOADS}:/downloads
+    ports:
+      - 8989:8989
+    restart: unless-stopped
+
+  sonarr-missing-search-cron:
+    # Sonarr has no built-in recurring "search for missing episodes" task;
+    # see config/sonarr-cron/crontab.txt.
+    container_name: sonarr-missing-search-cron
+    image: python:3.13.17-alpine3.24
+    command: ["crond", "-f", "-l", "8"]
+    environment:
+      - SONARR_API_KEY=${SONARR_API_KEY}
+      - PROWLARR_API_KEY=${PROWLARR_API_KEY}
+      - TZ=EST5EDT,M3.2.0,M11.1.0
+    volumes:
+      - ./config/sonarr-cron/crontab.txt:/etc/crontabs/root:ro
+      - ./scripts/sonarr-budgeted-search.py:/scripts/sonarr-budgeted-search.py:ro
+      - ${CONFIG_BASE}/sonarr-search-state:/state
+    networks:
+      servarr:
+    dns: *dns-servers
+    restart: unless-stopped
+
+  anime-upgrade-cron:
+    container_name: anime-upgrade-cron
+    image: python:3.13.17-alpine3.24
+    command: ["crond", "-f", "-l", "8"]
+    environment:
+      - SONARR_API_KEY=${SONARR_API_KEY}
+      - PROWLARR_API_KEY=${PROWLARR_API_KEY}
+      - TZ=EST5EDT,M3.2.0,M11.1.0
+    volumes:
+      - ./config/anime-upgrade-cron/crontab.txt:/etc/crontabs/root:ro
+      - ./scripts/sonarr-budgeted-search.py:/scripts/sonarr-budgeted-search.py:ro
+      - ${CONFIG_BASE}/sonarr-search-state:/state
+    networks:
+      servarr:
+    dns: *dns-servers
+    restart: unless-stopped
+
+  bazarr:
+    container_name: bazarr
+    image: linuxserver/bazarr:1.5.6
+    networks:
+      servarr:
+    dns: *dns-servers
+    ports:
+      - 6767:6767
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/New_York
+    volumes:
+      - ${BAZARR_CONFIG}:/config
+      - ${TV_FOLDER}:/tv
+      - ${MOVIES_FOLDER}:/movies
+    restart: unless-stopped
+
+  jellyfin-config-init:
+    # Jellyfin rewrites its own config, so versioned files are copied in
+    # (not bind-mounted) on every deploy. See CLAUDE.md "anime plugins".
+    container_name: jellyfin-config-init
+    profiles: ["murderbot-jellyfin"]
+    image: busybox:1.37
+    user: "1000:1000"
+    command:
+      - sh
+      - -c
+      - |
+        mkdir -p /jf/data/plugins/configurations &&
+        cp /src/network.xml /jf/network.xml &&
+        cp /src/Jellyfin.Plugin.*.xml /jf/data/plugins/configurations/
+    volumes:
+      - ${JELLYFIN_CONFIG}:/jf
+      - ./config/jellyfin:/src:ro
+    restart: "no"
+
+  jellyfin:
+    image: lscr.io/linuxserver/jellyfin:version-12.4ubu2604
+    container_name: jellyfin
+    # Runs on k3s (dean-tofu k3s/apps/prod/jellyfin-private); enable this profile only to roll back.
+    profiles: ["murderbot-jellyfin"]
+    networks:
+      servarr:
+    dns: *dns-servers
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/New_York
+      - JELLYFIN_PublishedServerUrl=$JELLYFIN_URL
+      # Mitigation for known EF Core/SQLite "database is locked" contention under
+      # concurrent access (scans + playback + multiple simultaneous downloads) —
+      # open since 10.9/10.10, not fully fixed as of 10.11.8. Reduces lock frequency,
+      # does not eliminate it. See forum.jellyfin.org/t-sqlite-error-database-is-locked
+      - JELLYFIN_SQLITE__disableSecondLevelCache=true
+    volumes:
+      - ${JELLYFIN_CONFIG}:/config
+      - ${MOVIES_FOLDER}:/movies
+      - ${TV_FOLDER}:/tv
+      - ${DISCOVER_FOLDER}:/discover
+      - ${TRANSCODE_FOLDER}:/transcode
+    ports:
+      - 8096:8096
+      - 7359:7359/udp
+      - 8920:8920
+    # Prefer NVIDIA when available (nvidia-container-toolkit); keep /dev/dri for VAAPI fallback.
+    gpus: all
+    devices:
+      - /dev/dri:/dev/dri
+    mem_swappiness: 0
+    # INC-2026-08-30: Jellyfin had no healthcheck at all, so when host-level
+    # swap exhaustion starved it of CPU/iowait, `docker ps` kept showing "Up"
+    # the whole time nothing detected the ~2.5min stream outage this caused.
+    # This only catches app-level unresponsiveness (matches Komodo's own
+    # health display) -- it does not fix or detect the host resource
+    # exhaustion itself, see host-resource-alerts.yml for that.
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "-o", "/dev/null", "http://localhost:8096/health"]
+      start_period: 30s
+      timeout: 5s
+      interval: 30s
+      retries: 3
+    restart: unless-stopped
+
+  seerr:
+    image: ghcr.io/seerr-team/seerr:v3.2.0
+    init: true
+    container_name: seerr
+    networks:
+      servarr:
+    dns: *dns-servers
+    environment:
+      - TZ=America/New_York
+      - PORT=5055
+    ports:
+      - 5055:5055
+    volumes:
+      - ${SEERR_CONFIG}:/app/config
+    healthcheck:
+      test: wget --no-verbose --tries=1 --spider http://localhost:5055/api/v1/settings/public || exit 1
+      start_period: 20s
+      timeout: 3s
+      interval: 15s
+      retries: 3
+    restart: unless-stopped
+
+  maintainerr:
+    container_name: maintainerr
+    image: ghcr.io/maintainerr/maintainerr:3.27.0
+    user: "1000:1000"
+    networks:
+      servarr:
+    dns: *dns-servers
+    environment:
+      - TZ=America/New_York
+    volumes:
+      - ${MAINTAINERR_CONFIG}:/opt/data
+    ports:
+      - 6246:6246
+    restart: unless-stopped
+
+  maintainerr-sync:
+    # One-shot: writes config/maintainerr/rules.toml (rule groups, keep-tag
+    # protection, job schedules) to Maintainerr on every deploy, then exits.
+    # Exit 1 means nothing or only part was written: read its log.
+    container_name: maintainerr-sync
+    image: python:3.13.17-alpine3.24
+    user: "1000:1000"
+    command: ["python3", "-I", "/scripts/maintainerr-sync.py"]
+    environment:
+      - MAINTAINERR_API_KEY=${MAINTAINERR_API_KEY}
+      - PYTHONDONTWRITEBYTECODE=1
+    volumes:
+      - ./config/maintainerr:/config:ro
+      - ./scripts/maintainerr-sync.py:/scripts/maintainerr-sync.py:ro
+    depends_on:
+      - maintainerr
+    networks:
+      servarr:
+    dns: *dns-servers
+    restart: "no"
+
+  meilisearch:
+    container_name: meilisearch 
+    image: getmeili/meilisearch:v1.34
+    ports:
+      - 7700:7700
+    volumes:
+      - ${MEILISEARCH_DATA}:/meli_data
+    environment:
+      - TZ=America/New_York
+      - MEILI_ENV=production
+      - MEILI_NO_ANALYTICS=true
+      - MEILI_MASTER_KEY=${MEILISEARCH_MASTER_KEY}
+    networks:
+      servarr:
+    dns: *dns-servers
+    restart: unless-stopped
+
+networks:
+   servarr:
+     driver: bridge

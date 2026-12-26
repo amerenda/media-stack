@@ -1,0 +1,4 @@
+# Daily 4am America/New_York: search monitored missing episodes, newest first,
+# within BUDGET queries per indexer. Sonarr has no built-in recurring missing
+# search: RSS Sync only catches releases as they are posted.
+0 4 * * * MODE=missing BUDGET=300 python3 /scripts/sonarr-budgeted-search.py > /proc/1/fd/1 2>&1
