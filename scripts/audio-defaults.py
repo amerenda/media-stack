@@ -28,9 +28,9 @@ from pathlib import Path
 
 # ── Config ────────────────────────────────────────────────────────────────────
 RADARR_URL     = "http://localhost:7878/radarr"
-RADARR_API_KEY = "00b16b7522014aaaa0e4212947409ab9"
+RADARR_API_KEY = os.environ["RADARR_API_KEY"]
 SONARR_URL     = "http://localhost:8989"
-SONARR_API_KEY = "b44c33badadc408f91d6f100b34187f5"
+SONARR_API_KEY = os.environ["SONARR_API_KEY"]
 
 MOVIES_DIR = "/mnt/storage/movies"
 TV_DIR     = "/mnt/storage/tv"
