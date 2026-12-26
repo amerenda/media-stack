@@ -239,7 +239,7 @@ services:
 
   maintainerr:
     container_name: maintainerr
-    image: ghcr.io/maintainerr/maintainerr:3.27.0
+    image: ghcr.io/maintainerr/maintainerr:3.34.0
     user: "1000:1000"
     networks:
       servarr:
