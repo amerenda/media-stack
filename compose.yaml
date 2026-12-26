@@ -100,7 +100,8 @@ services:
     # see config/sonarr-cron/crontab.txt.
     container_name: sonarr-missing-search-cron
     image: python:3.13.17-alpine3.24
-    command: ["crond", "-f", "-l", "8"]
+    # Paused. To start the job again: command: ["crond", "-f", "-l", "8"]
+    command: ["sleep", "infinity"]
     environment:
       - SONARR_API_KEY=${SONARR_API_KEY}
       - PROWLARR_API_KEY=${PROWLARR_API_KEY}
