@@ -95,43 +95,6 @@ services:
       - 8989:8989
     restart: unless-stopped
 
-  sonarr-missing-search-cron:
-    # Sonarr has no built-in recurring "search for missing episodes" task;
-    # see config/sonarr-cron/crontab.txt.
-    container_name: sonarr-missing-search-cron
-    image: python:3.13.17-alpine3.24
-    # Paused. To start the job again: command: ["crond", "-f", "-l", "8"]
-    command: ["sleep", "infinity"]
-    environment:
-      - SONARR_API_KEY=${SONARR_API_KEY}
-      - PROWLARR_API_KEY=${PROWLARR_API_KEY}
-      - TZ=EST5EDT,M3.2.0,M11.1.0
-    volumes:
-      - ./config/sonarr-cron/crontab.txt:/etc/crontabs/root:ro
-      - ./scripts/sonarr-budgeted-search.py:/scripts/sonarr-budgeted-search.py:ro
-      - ${CONFIG_BASE}/sonarr-search-state:/state
-    networks:
-      servarr:
-    dns: *dns-servers
-    restart: unless-stopped
-
-  anime-upgrade-cron:
-    container_name: anime-upgrade-cron
-    image: python:3.13.17-alpine3.24
-    command: ["crond", "-f", "-l", "8"]
-    environment:
-      - SONARR_API_KEY=${SONARR_API_KEY}
-      - PROWLARR_API_KEY=${PROWLARR_API_KEY}
-      - TZ=EST5EDT,M3.2.0,M11.1.0
-    volumes:
-      - ./config/anime-upgrade-cron/crontab.txt:/etc/crontabs/root:ro
-      - ./scripts/sonarr-budgeted-search.py:/scripts/sonarr-budgeted-search.py:ro
-      - ${CONFIG_BASE}/sonarr-search-state:/state
-    networks:
-      servarr:
-    dns: *dns-servers
-    restart: unless-stopped
-
   bazarr:
     container_name: bazarr
     image: linuxserver/bazarr:1.5.6
