@@ -1,0 +1,20 @@
+# The Bazarr settings that this repository manages. bazarr-sync (scripts/bazarr-sync.py) writes them on each deploy.
+# All other settings, also the accounts of the subtitle sites, stay as they are in Bazarr.
+#
+# Rule: Bazarr owns the subtitle files. Each video gets a UTF-8 SRT file next to it, also if the video has an English
+# track. Reason: Jellyfin must read a full video to take a track out of it, and the player waits for minutes.
+
+[settings.general]
+use_embedded_subs = false       # a track in the video does not count as "the subtitle is there"
+utf8_encode = true
+upgrade_subs = false            # wf-media checks each file; an automatic change would put an unchecked one in its place
+
+[settings.embeddedsubtitles]
+hi_fallback = true              # the only English track is for the deaf and hard of hearing: use it
+unknown_as_fallback = true      # a track without a language label is English; wf-media checks the text
+fallback_lang = "en"
+timeout = 1800                  # seconds; a 4K file is read in full
+
+# These providers are on. Others that are on in Bazarr stay on.
+[providers]
+enabled = ["embeddedsubtitles", "opensubtitlescom", "subdl"]

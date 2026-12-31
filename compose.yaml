@@ -216,6 +216,26 @@ services:
       - 6246:6246
     restart: unless-stopped
 
+  bazarr-sync:
+    # One-shot: writes config/bazarr/settings.toml to Bazarr on every deploy,
+    # then exits. Exit 1 means the settings were not written: read its log.
+    container_name: bazarr-sync
+    image: python:3.13.17-alpine3.24
+    user: "1000:1000"
+    command: ["python3", "-I", "/scripts/bazarr-sync.py"]
+    environment:
+      - BAZARR_API_KEY=${PROD_MEDIA_SERVER_BAZARR_API_KEY}
+      - PYTHONDONTWRITEBYTECODE=1
+    volumes:
+      - ./config/bazarr:/config:ro
+      - ./scripts/bazarr-sync.py:/scripts/bazarr-sync.py:ro
+    depends_on:
+      - bazarr
+    networks:
+      servarr:
+    dns: *dns-servers
+    restart: "no"
+
   maintainerr-sync:
     # One-shot: writes config/maintainerr/rules.toml (rule groups, keep-tag
     # protection, job schedules) to Maintainerr on every deploy, then exits.
