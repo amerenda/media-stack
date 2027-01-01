@@ -30,6 +30,13 @@ Migrated from `komodo-dean-gitops/murderbot/media-server`.
 - `webhook_force_deploy = true` and a GitHub deploy webhook for the stack
 - pre_deploy: `export BWS_ACCESS_TOKEN=$(cat /run/secrets/bws-access-token); bash pre-deploy.sh`
 
+## Bazarr settings
+
+`config/bazarr/settings.toml` has the Bazarr settings that this repository manages.
+The one-shot service `bazarr-sync` (`scripts/bazarr-sync.py`) writes them on every
+deploy. All other settings stay as they are in Bazarr. Bazarr owns the subtitle
+files: each video gets a `.en.srt` file next to it, also if the track is in the video.
+
 ## Maintainerr rules
 
 `config/maintainerr/rules.toml` is the source of truth for the Maintainerr rule
