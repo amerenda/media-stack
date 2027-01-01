@@ -10,6 +10,13 @@
 #   AND Radarr.tags NOT_CONTAINS keep   (movie groups)
 # maintainerr-sync stops with an error if a group does not have it.
 #
+# Dates: the 30 days of an unwatched title start at the import of its file, not at the request. Films: the import
+# of the present file (Radarr). Shows: the date added of the newest episode in Jellyfin. wf-media keeps that date right:
+# a replaced file keeps its old date, and a title that was gone for more than 7 days is new again.
+# A watched title also needs 30 days since the import: a title that was requested again can have an old view date.
+#
+# arr_action is DO_NOTHING now: Maintainerr only makes its lists. UNMONITOR_DELETE_ALL starts the deletes, after Alex saw the lists.
+#
 # `rules` is Maintainerr's own rule YAML (Rules > Export in the UI gives the same
 # format). Maintainerr decodes it, so the field names are the Maintainerr names.
 #
@@ -32,8 +39,8 @@ collection_handler_job_cron = "0 0-23/12 * * *"
 name = "Movies (Unwatched)"
 library_id = "f137a2dd21bbc1b99aa5c0f6bf02a805"
 data_type = "movie"
-active = false
-arr_action = "UNMONITOR_DELETE_ALL"
+active = true
+arr_action = "DO_NOTHING"
 delete_after_days = 0
 list_exclusions = true
 radarr_settings_id = 1
@@ -50,7 +57,7 @@ rules:
         firstValue: Jellyfin.lastViewedAt
         action: NOT_EXISTS
       - operator: AND
-        firstValue: Seerr.mediaAddedAt
+        firstValue: Radarr.fileDate
         action: BEFORE
         customValue:
           type: custom_days
@@ -67,8 +74,8 @@ rules:
 name = "Movies (Watched)"
 library_id = "f137a2dd21bbc1b99aa5c0f6bf02a805"
 data_type = "movie"
-active = false
-arr_action = "UNMONITOR_DELETE_ALL"
+active = true
+arr_action = "DO_NOTHING"
 delete_after_days = 0
 list_exclusions = true
 radarr_settings_id = 1
@@ -91,6 +98,12 @@ rules:
           type: custom_days
           value: "120"
       - operator: AND
+        firstValue: Radarr.fileDate
+        action: BEFORE
+        customValue:
+          type: custom_days
+          value: "30"
+      - operator: AND
         firstValue: Radarr.tags
         action: NOT_CONTAINS
         customValue:
@@ -102,8 +115,8 @@ rules:
 name = "Shows (Unwatched)"
 library_id = "a656b907eb3a73532e40e44b968d0225"
 data_type = "show"
-active = false
-arr_action = "UNMONITOR_DELETE_ALL"
+active = true
+arr_action = "DO_NOTHING"
 delete_after_days = 0
 list_exclusions = true
 sonarr_settings_id = 1
@@ -120,7 +133,7 @@ rules:
         firstValue: Jellyfin.lastViewedAt
         action: NOT_EXISTS
       - operator: AND
-        firstValue: Seerr.mediaAddedAt
+        firstValue: Jellyfin.sw_lastEpisodeAddedAt
         action: BEFORE
         customValue:
           type: custom_days
@@ -137,8 +150,8 @@ rules:
 name = "Shows (Watched)"
 library_id = "a656b907eb3a73532e40e44b968d0225"
 data_type = "show"
-active = false
-arr_action = "UNMONITOR_DELETE_ALL"
+active = true
+arr_action = "DO_NOTHING"
 delete_after_days = 0
 list_exclusions = true
 sonarr_settings_id = 1
@@ -160,6 +173,12 @@ rules:
         customValue:
           type: custom_days
           value: "120"
+      - operator: AND
+        firstValue: Jellyfin.sw_lastEpisodeAddedAt
+        action: BEFORE
+        customValue:
+          type: custom_days
+          value: "30"
       - operator: AND
         firstValue: Sonarr.tags
         action: NOT_CONTAINS
